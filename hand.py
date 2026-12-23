@@ -80,7 +80,10 @@ def view(frame,uv,p,name,yaw,fps):
     label(im,'A / D   rotate      R   auto orbit      Q / Esc   quit',24,615,.57)
     return im
 
-def run(src):
+def run(src,gpu=False,bone_mm=None):
+    if gpu:
+        from precision import Pose,calibrate
+        estimator=Pose()
     cam=src.isdigit()
     cap=cv2.VideoCapture(int(src) if cam else src)
     if not cap.isOpened():
@@ -107,6 +110,17 @@ def run(src):
                     names.clear()
                 else:
                     names.append(gesture(p))
+                    if gpu:
+                        # Expect a physical right hand. Undo webcam mirroring for WiLoR.
+                        xy=uv[:,:2]*[frame.shape[1],frame.shape[0]]
+                        center=(xy.min(0)+xy.max(0))/2
+                        k=256/max(32,1.55*np.ptp(xy,axis=0).max())
+                        mat=np.column_stack((np.eye(2)*k,128-center*k))
+                        crop=cv2.warpAffine(frame,mat,(256,256))
+                        p=estimator.predict(cv2.flip(crop,1) if cam else crop)
+                        if bone_mm is not None:
+                            p=calibrate(p,bone_mm/1000)
+                        if cam:p[:,0]*=-1
                 name=Counter(reversed(names)).most_common(1)[0][0] if names else 'No hand'
                 if auto:yaw+=.55*min(dt,.1)
                 fps=.88*fps+.12/dt
@@ -125,4 +139,9 @@ def run(src):
 if __name__=='__main__':
     arg=argparse.ArgumentParser()
     arg.add_argument('--source',default='0')
-    run(arg.parse_args().source)
+    arg.add_argument('--gpu',action='store_true')
+    arg.add_argument('--bone-mm',type=float)
+    args=arg.parse_args()
+    if args.bone_mm is not None and (not args.gpu or not 0<args.bone_mm<100):
+        arg.error('Use --gpu and a measured middle MCP to PIP length in mm')
+    run(args.source,args.gpu,args.bone_mm)

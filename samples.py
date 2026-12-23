@@ -32,14 +32,14 @@ if __name__=='__main__':
     url='https://lmb.informatik.uni-freiburg.de/data/freihand/FreiHAND_pub_v2_eval.zip'
     tail=fetch(url,'-3000000')
     print(zipfile.ZipFile(io.BytesIO(tail)).namelist()[:8])
-    collect(url,tail,[('','evaluation_xyz.json',1)])
+    collect(url,tail,[('','evaluation_xyz.json',1),('','evaluation_scale.json',1)])
     def rgb(i):
         name=f'{i:08d}.jpg'
-        p=Path('data/rgb')/name
+        p=Path('data/rgb' if i<40 else 'data/holdout')/name
         p.parent.mkdir(exist_ok=True,parents=True)
         if not p.exists():
             data=fetch('https://huggingface.co/datasets/nalbikyungmoon/FreiHAND_pub_v2_evaluation/resolve/main/'+name,'0-')
             assert data.startswith(b'\xff\xd8')
             p.write_bytes(data)
-    with concurrent.futures.ThreadPoolExecutor(5) as pool:list(pool.map(rgb,range(40)))
+    with concurrent.futures.ThreadPoolExecutor(5) as pool:list(pool.map(rgb,range(80)))
 

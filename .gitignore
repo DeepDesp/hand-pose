@@ -9,3 +9,5 @@ data/
 *.png
 *.json
 !metrics.json
+!benchmark_rgb.json
+!benchmark_holdout.json
