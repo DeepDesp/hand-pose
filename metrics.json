@@ -1,0 +1,30 @@
+{
+  "OK": {
+    "Missing": 4,
+    "OK": 12,
+    "Rock": 1,
+    "Other": 4,
+    "Paper": 4
+  },
+  "Rock": {
+    "Rock": 21,
+    "Other": 1,
+    "Missing": 3
+  },
+  "Paper": {
+    "Paper": 22,
+    "Rock": 1,
+    "Missing": 1,
+    "Other": 1
+  },
+  "Scissors": {
+    "Missing": 3,
+    "Scissors": 21,
+    "Paper": 1
+  },
+  "accuracy": 0.76,
+  "images": 40,
+  "detected": 39,
+  "wrist_relative_mpjpe_mm": 44.66920102619671,
+  "diagnostic_pa_mpjpe_mm": 16.321131968227306
+}

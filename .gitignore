@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.zip
+*.log
+data/
+*.task
+*.jpg
+*.mp4
+*.png
+*.json
+!metrics.json
