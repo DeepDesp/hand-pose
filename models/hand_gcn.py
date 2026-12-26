@@ -11,8 +11,9 @@ from __future__ import annotations
 from pathlib import Path
 import numpy as np
 
-# 4 类目标手势顺序（训练、导出、推理严格共用此常量）
-GESTURE_CLASSES = ['OK', 'Rock', 'Paper', 'Scissors']
+# 4 类目标手势与 5 类训练/推理顺序（训练、导出、推理严格共用此常量）
+TARGET_CLASSES = ['OK', 'Rock', 'Paper', 'Scissors']
+GESTURE_CLASSES = ['OK', 'Rock', 'Paper', 'Scissors', 'Other']
 NUM_CLASSES = len(GESTURE_CLASSES)
 
 # 每个关节点的父节点索引（0 号手腕指向自身）
@@ -59,7 +60,8 @@ def build_normalized_adjacency(num_nodes: int = 21) -> np.ndarray:
         A[u, v] = 1.0
         A[v, u] = 1.0
     deg = A.sum(axis=1)
-    d_inv_sqrt = np.power(deg, -0.5, where=deg > 0)
+    d_inv_sqrt = np.zeros_like(deg, dtype=np.float32)
+    np.power(deg, -0.5, out=d_inv_sqrt, where=deg > 0)
     return (d_inv_sqrt[:, None] * A * d_inv_sqrt[None, :]).astype(np.float32)
 
 
@@ -204,11 +206,21 @@ class GestureClassifier:
         if onnx_path.exists():
             try:
                 import onnxruntime as ort
-                self._sess = ort.InferenceSession(str(onnx_path), providers=['CPUExecutionProvider'])
+                sess = ort.InferenceSession(str(onnx_path), providers=['CPUExecutionProvider'])
+                out_shape = sess.get_outputs()[0].shape
+                out_classes = out_shape[-1] if out_shape else None
+                expected_classes = len(self.classes)
+                if npz_path.exists():
+                    meta = np.load(str(npz_path), allow_pickle=False)
+                    if 'classes' in meta.files:
+                        expected_classes = len(meta['classes'].tolist())
+                if isinstance(out_classes, int) and out_classes != expected_classes:
+                    raise ValueError(f'ONNX 类别数 ({out_classes}) 与权重 ({expected_classes}) 不一致')
+                self._sess = sess
                 self.backend = 'onnx'
                 return
             except Exception:
-                # 没装 onnxruntime 时无感回退到纯 NumPy
+                # 没装 onnxruntime 或旧 ONNX 类别数不匹配时无感回退到纯 NumPy
                 pass
 
         if npz_path.exists():
@@ -232,15 +244,19 @@ class GestureClassifier:
             return self._sess.run(None, inputs)[0][0]
         return _numpy_gcn_forward(self._np_weights, node_feat, global_feat)
 
+    def predict_proba(self, p: np.ndarray) -> np.ndarray:
+        """返回类别概率分布（softmax），便于 EMA 时序平滑与滞回阈值决策。"""
+        return _softmax(self.predict_logits(p))
+
     def predict(self, p: np.ndarray) -> tuple[str, float]:
-        """输入 (21, 3) 坐标，返回 (手势名称, 置信度)。低于阈值返回 'Other'。"""
-        logits = self.predict_logits(p)
-        probs = _softmax(logits)
+        """输入 (21, 3) 坐标，返回 (手势名称, 置信度)。预测为 Other 或低于阈值返回 'Other'。"""
+        probs = self.predict_proba(p)
         idx = int(np.argmax(probs))
         conf = float(probs[idx])
-        if conf < self.min_conf:
+        name = self.classes[idx]
+        if name == 'Other' or conf < self.min_conf:
             return 'Other', conf
-        return self.classes[idx], conf
+        return name, conf
 
 
 # ==================== 以下仅在安装 PyTorch 的训练环境中定义 ====================

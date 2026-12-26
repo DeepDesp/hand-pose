@@ -119,8 +119,13 @@ def run(src,gpu=False,bone_mm=None,views=5,ckpt=None,smooth=True,front=False):
     last=-1
     yaw=0.0 if front else .58
     auto=not front
-    f2d=OneEuroFilter(min_cutoff=1.5,beta=0.08)
-    f3d=OneEuroFilter(min_cutoff=1.2,beta=0.05)
+    # 单位匹配的逐关节 OneEuroFilter：2D 为归一化 UV 坐标 [0,1]，3D 为米制坐标
+    f2d=OneEuroFilter(min_cutoff=1.5,beta=2.0)
+    f3d=OneEuroFilter(min_cutoff=1.0,beta=10.0)
+    prev_handed=None
+    ema_probs=None
+    stable_name='No hand'
+    exit_conf=0.42
     start=prev=time.monotonic()
     fps=0
     try:
@@ -139,7 +144,17 @@ def run(src,gpu=False,bone_mm=None,views=5,ckpt=None,smooth=True,front=False):
                     names.clear()
                     f2d.reset()
                     f3d.reset()
+                    prev_handed=None
+                    ema_probs=None
+                    stable_name='No hand'
                 else:
+                    if prev_handed is not None and handed != prev_handed:
+                        # 左右手切换或单帧 handedness 抖动时重置滤波，防止 X 轴镜像插值导致骨架塌缩
+                        f2d.reset()
+                        f3d.reset()
+                        ema_probs=None
+                        stable_name='No hand'
+                    prev_handed=handed
                     need_flip=(handed=='Left')
                     if gpu:
                         xy=uv[:,:2]*[frame.shape[1],frame.shape[0]]
@@ -151,27 +166,38 @@ def run(src,gpu=False,bone_mm=None,views=5,ckpt=None,smooth=True,front=False):
                         p_canon=estimator.predict(cv2.flip(crop,1) if need_flip else crop,views=views)
                         if bone_mm is not None:
                             p_canon=calibrate(p_canon,bone_mm/1000)
-                        if clf is not None:
-                            gname,_=clf.predict(p_canon)
-                        else:
-                            gname=gesture(p)
                         p=p_canon.copy()
                         if need_flip:
                             p[:,0]*=-1
-                        names.append(gname)
                     else:
-                        if clf is not None:
-                            p_canon=p.copy()
-                            if need_flip:
-                                p_canon[:,0]*=-1
-                            gname,_=clf.predict(p_canon)
+                        p_canon=p.copy()
+                        if need_flip:
+                            p_canon[:,0]*=-1
+                    if clf is not None:
+                        probs=clf.predict_proba(p_canon)
+                        ema_probs=probs if ema_probs is None else 0.45*probs+0.55*ema_probs
+                        idx=int(np.argmax(ema_probs))
+                        conf=float(ema_probs[idx])
+                        top_name=clf.classes[idx]
+                        if top_name == 'Other':
+                            stable_name='Other'
+                        elif conf >= clf.min_conf:
+                            stable_name=top_name
+                        elif stable_name in clf.classes and stable_name != 'Other' and float(ema_probs[clf.classes.index(stable_name)]) >= exit_conf:
+                            pass
                         else:
-                            gname=gesture(p)
-                        names.append(gname)
+                            stable_name='Other'
+                    else:
+                        names.append(gesture(p))
                     if smooth:
                         uv=f2d(uv,now)
                         p=f3d(p,now)
-                name=Counter(reversed(names)).most_common(1)[0][0] if names else 'No hand'
+                if p is None:
+                    name='No hand'
+                elif clf is not None:
+                    name=stable_name
+                else:
+                    name=Counter(reversed(names)).most_common(1)[0][0] if names else 'No hand'
                 if auto:yaw+=.55*min(dt,.1)
                 fps=.88*fps+.12/dt
                 prev=now
