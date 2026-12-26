@@ -75,6 +75,20 @@ class TestHandPipeline(unittest.TestCase):
             self.assertEqual(img.shape, (640, 1200, 3))
             self.assertEqual(img.dtype, np.uint8)
 
+    def test_select_primary_hand_index(self) -> None:
+        # Small background hand near corner vs larger centered foreground hand
+        bg_hand = np.zeros((21, 3), dtype=np.float32)
+        bg_hand[:, 0] = np.linspace(0.02, 0.08, 21)
+        bg_hand[:, 1] = np.linspace(0.02, 0.08, 21)
+
+        fg_hand = np.zeros((21, 3), dtype=np.float32)
+        fg_hand[:, 0] = np.linspace(0.35, 0.65, 21)
+        fg_hand[:, 1] = np.linspace(0.30, 0.70, 21)
+
+        self.assertEqual(hand.select_primary_hand_index([fg_hand]), 0)
+        self.assertEqual(hand.select_primary_hand_index([bg_hand, fg_hand]), 1)
+        self.assertEqual(hand.select_primary_hand_index([fg_hand, bg_hand]), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

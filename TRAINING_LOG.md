@@ -246,3 +246,13 @@ python scripts/plot_ppt_charts.py
   - **合成 OOD 拒识**：5 种合成非目标手势（`Pointing`/`Three`/`ThumbsUp`/`PinkyOnly`/`RockOn`）**5/5（100%）**高置信拒识为 `Other`（置信度 `0.932–0.973`）。
   - **`SO(3)` 6 角度旋转实测**：MediaPipe 全角度 **`97.04%`**（`max_logit_diff=2.53e-06`）；WiLoR 全角度 **`98.75%`**（`max_logit_diff=1.01e-06`）。
   - **旧 v2 未清洗测试集复测**：`v3_deploy` 在 MediaPipe 旧集 `89.76%`（拒识 `63` 条）、WiLoR 旧集 `90.81%`（拒识 `58` 条），侧面验证旧测试集确实混入了大量 `no_gesture` 错标手。
+
+---
+
+## 10. 实时推理因果管线与 `SO(3)` 边界加固（2026-12-26）
+
+针对课设终审复盘发现的实时管线时序与几何退化边界完成免重训加固：
+- **先滤波、后裁剪/分类的因果管线**（`hand.py`）：将 2D `OneEuroFilter` 提前至 WiLoR `256×256` 仿射裁剪框计算之前，消除 MediaPipe 2D 关键点高频抖动对 WiLoR 输入视窗的拉扯；将 3D `OneEuroFilter` 提前至手势分类（`GestureClassifier` / 几何规则）之前，使渲染与分类共享低噪 3D 骨架。
+- **左右手 2 帧防抖确认与多手前景主手选取**（`hand.py`）：实时视频流默认开启 `num_hands=2` 并通过 `select_primary_hand_index()`（边界框面积 × 画面中心度权重）优先锁定前景主手，降低旁人副手入镜干扰；左右手切换需连续 2 帧确认才触发滤波器重置，消除侧手/握拳单帧 `handedness` 跳变引发的 `'No hand'` 闪烁；统一 `python hand.py --gpu` 与 `gpu_camera.py` 默认自动检测 `weights/wilor_exp_a.ckpt` 并采用 `views=1`。
+- **`SO(3)` 共线姿态 Gram-Schmidt 正交兜底**（`models/hand_gcn.py`）：修复当指根连线与中指轴退化共线且中指轴恰好平行 `[0, 0, ±1]` 时二次叉积 `x_axis = y_axis × z_axis` 塌缩为零向量的边界漏洞，动态选取非共线参考轴做 Gram-Schmidt 正交归一化，确保任意退化输入下 $R_{\text{palm}} \in SO(3)$ 严格正交。
+- **方法论客观边界说明**：`Exp-A` 针对基础题官方指定 FreiHAND 数据集微调（`10.90 → 10.44 mm`），在几何裁框扰动下优势收窄属单域分布适配特征；`Other` 负类基于 9 类非重叠 HaGRID 手势有监督构建（排除 5 类视觉近邻重叠目录），面向更广义未知手势的开集拒识可进一步引入能量分数或跨数据集验证。

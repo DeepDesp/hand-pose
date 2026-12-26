@@ -86,16 +86,28 @@ def extract_hand_features(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     rel = (pts - wrist) / palm[:, None, :]  # (N, 21, 3)
 
     # 2. 掌心局部坐标系 SO(3) 规范化：让任意 3D 旋转（横拿、歪手、手背朝外）映射到同一标准朝向
-    y_axis = rel[:, 9, :]
-    y_axis = y_axis / np.maximum(np.linalg.norm(y_axis, axis=-1, keepdims=True), 1e-6)
+    y_norm = np.linalg.norm(rel[:, 9, :], axis=-1, keepdims=True)
+    y_zero = y_norm[:, 0] < 1e-6
+    y_axis = rel[:, 9, :] / np.maximum(y_norm, 1e-6)
+    if np.any(y_zero):
+        y_axis = y_axis.copy()
+        y_axis[y_zero] = np.array([0.0, 1.0, 0.0], dtype=np.float32)
     across = rel[:, 5, :] - rel[:, 17, :]
     z_raw = np.cross(across, y_axis)
     z_norm = np.linalg.norm(z_raw, axis=-1, keepdims=True)
     bad = z_norm[:, 0] < 1e-5
     if np.any(bad):
+        # Gram-Schmidt 正交兜底：选择与 y_axis 不共线的参考轴，防止 y_axis ∥ [0,0,1] 时 x_axis 二次叉积塌缩为零
         z_raw = z_raw.copy()
         z_norm = z_norm.copy()
-        z_raw[bad] = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+        yb = y_axis[bad]
+        ref = np.zeros_like(yb, dtype=np.float32)
+        use_x = np.abs(yb[:, 2]) > 0.9
+        ref[use_x, 0] = 1.0
+        ref[~use_x, 2] = 1.0
+        ortho = ref - np.sum(ref * yb, axis=-1, keepdims=True) * yb
+        ortho_norm = np.maximum(np.linalg.norm(ortho, axis=-1, keepdims=True), 1e-6)
+        z_raw[bad] = ortho / ortho_norm
         z_norm[bad] = 1.0
     z_axis = z_raw / z_norm
     x_axis = np.cross(y_axis, z_axis)

@@ -79,6 +79,18 @@ class TestHandGCN(unittest.TestCase):
         self.assertTrue(np.isfinite(nf_z).all())
         self.assertTrue(np.isfinite(gf_z).all())
 
+        # Collinear Z-axis degenerate skeleton (y_axis || [0,0,1] and across || y_axis) must retain non-zero orthogonal basis
+        p_col = np.zeros((21, 3), dtype=np.float32)
+        p_col[9] = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+        p_col[5] = np.array([0.0, 0.0, 0.5], dtype=np.float32)
+        p_col[17] = np.array([0.0, 0.0, -0.5], dtype=np.float32)
+        p_col[8] = np.array([1.0, 0.0, 1.5], dtype=np.float32)
+        nf_c, gf_c = hg.extract_hand_features(p_col)
+        self.assertTrue(np.isfinite(nf_c).all())
+        self.assertTrue(np.isfinite(gf_c).all())
+        # Joint 8 has X=1.0 orthogonal to Z, so its projected X/Z coordinate must not collapse to zero
+        self.assertAlmostEqual(float(np.linalg.norm(nf_c[8, :3])), float(np.linalg.norm([1.0, 0.0, 1.5])), places=4)
+
     def test_classifier_5cls_so3_and_ood_rejection(self) -> None:
         clf = hg.GestureClassifier(ROOT / 'weights')
         self.assertEqual(clf.classes, ['OK', 'Rock', 'Paper', 'Scissors', 'Other'])

@@ -55,10 +55,10 @@
 
 ## 本机实时演示
 
-- **GPU 高精度模式**：双击 `start_gpu.bat`（自动检测 `weights/wilor_exp_a.ckpt` 并默认使用 `views=1`），支持左右手自动镜像翻转。左侧展示 MediaPipe 2D 关键点，右侧展示 WiLoR 3D 骨架与 `Hand-GCN v3` 5 类手势判定（含概率 EMA 平滑与滞回阈值）。
+- **GPU 高精度模式**：双击 `start_gpu.bat`（或直接运行 `python hand.py --gpu`，均自动检测 `weights/wilor_exp_a.ckpt` 并默认使用 `views=1`），支持双手机位主手优先选取（`num_hands=2` 面积×中心度打分）、左右手 2 帧防抖镜像翻转与**先滤波后裁剪/分类**因果防抖管线。左侧展示 MediaPipe 2D 关键点，右侧展示 WiLoR 3D 骨架与 `Hand-GCN v3` 5 类手势判定（含概率 EMA 平滑与滞回阈值）。
 - **轻量 CPU 模式**：双击 `start.bat`（纯 MediaPipe + 纯 NumPy `Hand-GCN v3`，无需 PyTorch / GPU）。
 - **快捷键**：`Space` / `R` 切换自动旋转，`F` 切换固定正视角，`A` / `D` 手动旋转，`S` 开关逐关节 `OneEuroFilter` 防抖，`Q` / `Esc` 退出。两种模式均仅在内存中处理画面，不保存摄像头录像。
-- 命令行可传参：如 `python hand.py --gpu --views 1 --ckpt weights/wilor_exp_a.ckpt --front` 或 `start.bat --source 1`。
+- 命令行可传参：如 `python hand.py --gpu --front`、`python hand.py --gpu --views 1 --ckpt weights/wilor_exp_a.ckpt` 或 `start.bat --source 1`。
 
 ---
 
@@ -121,10 +121,10 @@ python scripts/eval_wilor_robustness.py
 
 | 路径 | 职责 |
 |---|---|
-| `hand.py` | 实时双屏主程序（MediaPipe 定位、左右手翻转、逐关节 `OneEuroFilter`、概率 EMA + 滞回手势状态机） |
+| `hand.py` | 实时双屏主程序（双手机位主手优先选取、先 `OneEuroFilter` 滤波再裁剪/分类、左右手 2 帧防抖翻转、概率 EMA + 滞回手势状态机） |
 | `precision.py` | `WiLoR-mini` GPU 推理封装（支持自定义 `--ckpt`、`views=1/5` 与残差返回） |
 | `filters.py` | 纯 NumPy 逐关节自适应 `OneEuroFilter` |
-| `models/hand_gcn.py` | `SO(3)` 掌心规范化特征提取、3 层残差 `HandGCN` 与 ONNX/纯 NumPy 统一推理封装 |
+| `models/hand_gcn.py` | `SO(3)` 掌心规范化特征提取（含共线姿态 Gram-Schmidt 正交兜底）、3 层残差 `HandGCN` 与 ONNX/纯 NumPy 统一推理封装 |
 | `models/lora.py` | 教学级手写 `LoRALinear`、`inject_lora()`、`merge_lora()` |
 | `scripts/prepare_and_extract_v3.py` | `Hand-GCN v3` 官方 `bbox` IoU 清洗、第 5 类 `Other` 采样与双源骨架提取（`prepare` / `extract-mp` / `extract-wilor`） |
 | `scripts/eval_gesture_fair.py` | `Hand-GCN v3` 同口径评测（目标 4 类 + 真实 `Other` OOD + 6 角度 `SO(3)` + 合成 OOD + 旧 v2 集对照） |
@@ -133,7 +133,7 @@ python scripts/eval_wilor_robustness.py
 | `scripts/wilor_patch.py` | LoRA 增量补丁提取与还原工具（`extract` / `apply`） |
 | `requirements-gpu.txt` | GPU 完整模式与训练/评测统一依赖声明 |
 | `setup_gpu.py` | 固定版本源码拉取、基础权重与补丁 SHA-256 校验（`--verify-only`）、一键还原补丁（`--apply-patch` / `--patch-url`） |
-| `tests/` | 5 个回归测试模块（滤波、SO(3) Hand-GCN 与双端对齐、几何规则/渲染、LoRA、patch 往返） |
+| `tests/` | 5 个回归测试模块（13 项单测：滤波、SO(3) Hand-GCN 共线正交安全与双端对齐、几何规则/主手选取/渲染、LoRA、patch 往返） |
 | `scripts/plot_ppt_charts.py` | 自动生成 `reports/charts/fig1`–`fig6` 与 `reports/ppt_summary.md` |
 
 ---
